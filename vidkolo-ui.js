@@ -2620,7 +2620,8 @@ function movieModule() {
         if (watchHeader !== header) {
             if (clearReactions) clearReactions();
             watchHeader = header;
-            clearReactions = watchMovieReactions(header);
+            // Реакції прибрано за бажанням користувача
+            clearReactions = null;
         }
         var component = view.component;
         var props = component && component.props;
@@ -2653,6 +2654,8 @@ function movieModule() {
             scene.wide = cinematic;
             scene.portrait = portrait;
         }
+        // Прибрано реакції (like/dislike) — закрито за бажанням користувача
+        if (clearReactions) { clearReactions(); clearReactions = null; }
     }
 
     return {
@@ -4469,11 +4472,7 @@ function injectedWatchButton() {
         btn.style.cssText = 'margin-left: 8px; padding: 10px 18px; border-radius: 8px; background: #e50914; border: none; color: #fff; font-weight: 800; font-size: 1rem; cursor: pointer; box-shadow: 0 8px 20px rgba(229, 9, 20, 0.45);';
         btn.addEventListener('click', function () {
             var movie = view.object.movie;
-            if (Lampa.Component.get('vidkolo_online')) {
-                Lampa.Activity.push({ component: 'vidkolo_online', title: 'VidKolo', movie: movie, page: 1, url: '' });
-            } else if (Lampa.Noty) {
-                Lampa.Noty.show('Відкрийте плагін VidKolo для перегляду');
-            }
+            showInlinePlayer(movie, root, btn);
         });
         btn.addEventListener('keydown', function (e) {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); btn.click(); }
@@ -4481,6 +4480,356 @@ function injectedWatchButton() {
         buttons.appendChild(btn);
         added.add(root);
     });
+}
+
+function showInlinePlayer(movie, root, triggerBtn) {
+    // Видаляємо стару панель якщо є
+    var old = root.querySelector('.vk-inline-player');
+    if (old) old.remove();
+
+    var panel = document.createElement('div');
+    panel.className = 'vk-inline-player';
+    panel.style.cssText = '\
+        margin-top: 16px;\
+        padding: 16px;\
+        background: linear-gradient(180deg, rgba(229,9,20,0.12), rgba(10,10,10,0.6));\
+        border: 1px solid rgba(255,255,255,0.1);\
+        border-radius: 12px;\
+        display: flex;\
+        flex-direction: column;\
+        gap: 12px;\
+        color: #fff;\
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;\
+    ';
+
+    var title = document.createElement('div');
+    title.style.cssText = 'font-weight: 800; font-size: 1.1rem; color: #fff;';
+    title.textContent = 'Оберіть джерело та озвучку — ' + (movie.title || movie.name || '');
+    panel.appendChild(title);
+
+    var sourcesRow = document.createElement('div');
+    sourcesRow.style.cssText = 'display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-bottom: 8px;';
+    sourcesRow.innerHTML = '<div style="font-size:0.85em; color:rgba(255,255,255,0.7); margin-bottom:4px; min-width:100px;">Джерело:</div>';
+    panel.appendChild(sourcesRow);
+
+    var voicesRow = document.createElement('div');
+    voicesRow.style.cssText = 'display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-bottom: 8px; display:none;';
+    voicesRow.innerHTML = '<div style="font-size:0.85em; color:rgba(255,255,255,0.7); margin-bottom:4px; min-width:100px;">Озвучка:</div>';
+    panel.appendChild(voicesRow);
+
+    var episodesRow = document.createElement('div');
+    episodesRow.style.cssText = 'display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-bottom: 8px; display:none;';
+    episodesRow.innerHTML = '<div style="font-size:0.85em; color:rgba(255,255,255,0.7); margin-bottom:4px; min-width:100px;">Серія:</div>';
+    panel.appendChild(episodesRow);
+
+    var qualityRow = document.createElement('div');
+    qualityRow.style.cssText = 'display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-bottom: 12px; display:none;';
+    qualityRow.innerHTML = '<div style="font-size:0.85em; color:rgba(255,255,255,0.7); margin-bottom:4px; min-width:100px;">Якість:</div>';
+    panel.appendChild(qualityRow);
+
+    var playBtn = document.createElement('button');
+    playBtn.className = 'selector';
+    playBtn.type = 'button';
+    playBtn.textContent = '▶ Грати зараз';
+    playBtn.style.cssText = '\
+        width: 100%;\n        padding: 14px;\n        border-radius: 10px;\n        background: #e50914;\n        border: none;\n        color: #fff;\n        font-weight: 900;\n        font-size: 1.1rem;\n        cursor: pointer;\n        box-shadow: 0 10px 25px rgba(229, 9, 20, 0.45);\n        opacity: 0.5;\n        pointer-events: none;\n    ';
+    playBtn.disabled = true;
+    panel.appendChild(playBtn);
+
+    var status = document.createElement('div');
+    status.style.cssText = 'font-size: 0.85em; color: rgba(255,255,255,0.6); margin-top: 4px;';
+    status.textContent = 'Завантажуємо джерела…';
+    panel.appendChild(status);
+
+    // Кнопка закриття
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = '✕ Закрити';
+    closeBtn.style.cssText = '\
+        align-self: flex-start;\n        background: transparent;\n        border: none;\n        color: rgba(255,255,255,0.7);\n        font-size: 0.9rem;\n        cursor: pointer;\n        margin-top: 8px;\n    ';
+    closeBtn.addEventListener('click', function () {
+        panel.remove();
+        if (triggerBtn) triggerBtn.disabled = false;
+    });
+    panel.appendChild(closeBtn);
+
+    root.appendChild(panel);
+    panel.scrollIntoView({ behavior: 'smooth', block: 'end' });
+
+    var state = {
+        movie: movie,
+        sources: [],
+        activeSource: null,
+        activeVoice: null,
+        activeSeason: null,
+        activeEpisode: null,
+        activeQuality: null,
+        items: []
+    };
+
+    function setStatus(text) { status.textContent = text; }
+
+    function updatePlayButton() {
+        var ready = !!state.activeEpisode || (state.activeSource && !state.items.some(function(i){return i.season;}));
+        playBtn.disabled = !ready;
+        playBtn.style.opacity = ready ? '1' : '0.5';
+        playBtn.style.pointerEvents = ready ? 'auto' : 'none';
+    }
+
+    function makeBtn(text, active, onClick) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = text;
+        b.style.cssText = '\
+            flex: 0 0 auto;\n            padding: 8px 14px;\n            border-radius: 8px;\n            border: 1px solid ' + (active ? '#e50914' : 'rgba(255,255,255,0.14)') + ';\n            background: ' + (active ? 'rgba(229,9,20,0.18)' : 'rgba(255,255,255,0.05)') + ';\n            color: #fff;\n            font-weight: 700;\n            font-size: 0.9rem;\n            cursor: pointer;\n            white-space: nowrap;\n        ';
+        if (active) b.style.boxShadow = '0 0 15px rgba(229,9,20,0.35)';
+        b.addEventListener('click', onClick);
+        b.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); }
+        });
+        return b;
+    }
+
+    function renderSources() {
+        sourcesRow.innerHTML = '<div style="font-size:0.85em; color:rgba(255,255,255,0.7); margin-bottom:4px; min-width:100px;">Джерело:</div>';
+        state.sources.forEach(function (src, i) {
+            var b = makeBtn(src.name, i === 0, function () {
+                state.activeSource = src;
+                state.activeVoice = null;
+                state.activeSeason = null;
+                state.activeEpisode = null;
+                state.activeQuality = null;
+                renderVoices(src.items);
+                renderSeasons(src.items);
+                updatePlayButton();
+            });
+            sourcesRow.appendChild(b);
+        });
+        if (state.sources.length) {
+            state.activeSource = state.sources[0];
+            renderVoices(state.sources[0].items);
+            renderSeasons(state.sources[0].items);
+        }
+        setStatus('Оберіть джерело та озвучку');
+        updatePlayButton();
+    }
+
+    function renderVoices(items) {
+        voicesRow.style.display = 'none';
+        var byVoice = new Map();
+        items.forEach(function (it) {
+            var v = it.group || 'Озвучка';
+            if (!byVoice.has(v)) byVoice.set(v, []);
+            byVoice.get(v).push(it);
+        });
+        if (byVoice.size <= 1) {
+            state.activeVoice = null;
+            renderSeasons(items);
+            return;
+        }
+        voicesRow.style.display = 'flex';
+        voicesRow.innerHTML = '<div style="font-size:0.85em; color:rgba(255,255,255,0.7); margin-bottom:4px; min-width:100px;">Озвучка:</div>';
+        var vi = 0;
+        byVoice.forEach(function (voiceItems, vname) {
+            var b = makeBtn(vname, vi === 0, function () {
+                state.activeVoice = { name: vname, items: voiceItems };
+                state.activeSeason = null;
+                state.activeEpisode = null;
+                state.activeQuality = null;
+                renderSeasons(voiceItems);
+                updatePlayButton();
+            });
+            voicesRow.appendChild(b);
+            vi++;
+        });
+        if (byVoice.size) {
+            var firstName = Array.from(byVoice.keys())[0];
+            state.activeVoice = { name: firstName, items: byVoice.get(firstName) };
+            renderSeasons(byVoice.get(firstName));
+        }
+    }
+
+    function renderSeasons(items) {
+        episodesRow.style.display = 'none';
+        qualityRow.style.display = 'none';
+        var isSerial = items.some(function (it) { return it.season || it.episode; });
+        if (!isSerial) {
+            // Фільм — одне відео
+            state.activeSeason = null;
+            state.activeEpisode = items[0] || null;
+            state.activeQuality = null;
+            renderQuality(items[0] || null);
+            updatePlayButton();
+            return;
+        }
+        // Серіал — групуємо по сезонах
+        var bySeason = new Map();
+        items.forEach(function (it) {
+            var s = it.season || 1;
+            if (!bySeason.has(s)) bySeason.set(s, []);
+            bySeason.get(s).push(it);
+        });
+        episodesRow.style.display = 'flex';
+        episodesRow.innerHTML = '<div style="font-size:0.85em; color:rgba(255,255,255,0.7); margin-bottom:4px; min-width:100px;">Сезон:</div>';
+        var si = 0;
+        bySeason.forEach(function (seasonItems, sn) {
+            var b = makeBtn('Сезон ' + sn, si === 0, function () {
+                state.activeSeason = sn;
+                state.activeEpisode = null;
+                state.activeQuality = null;
+                renderEpisodes(seasonItems);
+                updatePlayButton();
+            });
+            episodesRow.appendChild(b);
+            si++;
+        });
+        if (bySeason.size) {
+            var firstSn = Array.from(bySeason.keys())[0];
+            state.activeSeason = firstSn;
+            renderEpisodes(bySeason.get(firstSn));
+        }
+    }
+
+    function renderEpisodes(items) {
+        qualityRow.style.display = 'none';
+        var ei = 0;
+        episodesRow.innerHTML = '<div style="font-size:0.85em; color:rgba(255,255,255,0.7); margin-bottom:4px; min-width:100px;">Серія:</div>';
+        items.forEach(function (it) {
+            var b = makeBtn((it.episode ? 'Серія ' + it.episode : it.title) || 'Серія', ei === 0, function () {
+                state.activeEpisode = it;
+                state.activeQuality = null;
+                renderQuality(it);
+                updatePlayButton();
+            });
+            episodesRow.appendChild(b);
+            ei++;
+        });
+        if (items.length) {
+            state.activeEpisode = items[0];
+            renderQuality(items[0]);
+        }
+        updatePlayButton();
+    }
+
+    function renderQuality(item) {
+        qualityRow.style.display = 'none';
+        if (!item) { updatePlayButton(); return; }
+        var stream = item.stream;
+        if (!stream || !stream.quality || Object.keys(stream.quality).length <= 1) {
+            state.activeQuality = { key: 'auto', url: stream ? stream.url : (item.url || '') };
+            qualityRow.style.display = 'none';
+            updatePlayButton();
+            return;
+        }
+        qualityRow.style.display = 'flex';
+        qualityRow.innerHTML = '<div style="font-size:0.85em; color:rgba(255,255,255,0.7); margin-bottom:4px; min-width:100px;">Якість:</div>';
+        var qi = 0;
+        var firstKey = Object.keys(stream.quality)[0];
+        state.activeQuality = { key: firstKey, url: stream.quality[firstKey] };
+        Object.keys(stream.quality).forEach(function (qk) {
+            var qname = qk === 'auto' ? 'Авто' : (qk + 'p');
+            var b = makeBtn(qname, qi === 0, function () {
+                state.activeQuality = { key: qk, url: stream.quality[qk] };
+                updatePlayButton();
+            });
+            qualityRow.appendChild(b);
+            qi++;
+        });
+        updatePlayButton();
+    }
+
+    function playSelected() {
+        if (!state.activeQuality || !state.activeQuality.url) {
+            setStatus('Нічого не обрано для відтворення');
+            return;
+        }
+        setStatus('Завантажуємо потік…');
+        playBtn.disabled = true;
+        playBtn.style.opacity = '0.6';
+
+        var sourceId = '';
+        if (window.VidKoloPlayerApi && window.VidKoloPlayerApi.enabledSources) {
+            var srcs = window.VidKoloPlayerApi.enabledSources();
+            var found = srcs.find(function (s) { return s.name === state.activeSource.name; });
+            if (found) sourceId = found.id;
+        }
+
+        if (window.VidKoloPlayerApi && window.VidKoloPlayerApi.stream) {
+            window.VidKoloPlayerApi.stream(sourceId, state.activeQuality.url, movie.url || '', function (streamResult) {
+                panel.remove();
+                if (streamResult && streamResult.url) {
+                    setStatus('Відтворюємо…');
+                    if (Lampa.Player && typeof Lampa.Player.play === 'function') {
+                        Lampa.Player.play({
+                            url: streamResult.url,
+                            title: cleanTitle(movie.title || movie.name || ''),
+                            poster: movie.poster || '',
+                            type: 'video'
+                        });
+                    } else if (Lampa.Activity && typeof Lampa.Activity.push === 'function') {
+                        Lampa.Activity.push({
+                            component: 'player',
+                            url: streamResult.url,
+                            title: cleanTitle(movie.title || movie.name || ''),
+                            poster: movie.poster || ''
+                        });
+                    }
+                } else {
+                    setStatus('Не вдалося отримати потік');
+                    playBtn.disabled = false;
+                    playBtn.style.opacity = '1';
+                }
+            }, function (err) {
+                setStatus('Помилка потоку: ' + err);
+                playBtn.disabled = false;
+                playBtn.style.opacity = '1';
+            });
+        } else {
+            setStatus('VidKolo API не знайдено');
+            playBtn.disabled = false;
+            playBtn.style.opacity = '1';
+        }
+    }
+
+    playBtn.addEventListener('click', playSelected);
+    playBtn.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); playSelected(); }
+    });
+
+    // Завантажуємо джерела через API
+    if (window.VidKoloPlayerApi && window.VidKoloPlayerApi.page) {
+        window.VidKoloPlayerApi.page({
+            source: '',
+            url: movie.url || '',
+            title: movie.title || movie.name || '',
+            original: movie.original || '',
+            year: movie.year || null,
+            serial: !!movie.first_air_date || movie.media_type === 'tv' || false
+        }, function (result) {
+            state.items = result && result.items ? result.items : [];
+            state.sources = [];
+            var bySource = new Map();
+            state.items.forEach(function (it) {
+                var key = it.source || 'vidkolo';
+                if (!bySource.has(key)) bySource.set(key, { name: it.sourceName || key, items: [] });
+                bySource.get(key).items.push(it);
+            });
+            bySource.forEach(function (src) { state.sources.push(src); });
+            renderSources();
+        }, function (err) {
+            setStatus('Помилка завантаження: ' + err);
+            playBtn.disabled = false;
+            playBtn.style.opacity = '1';
+        });
+    } else {
+        setStatus('VidKolo Player API не підключено');
+        playBtn.disabled = false;
+        playBtn.style.opacity = '1';
+    }
+}
+
+function cleanTitle(t) {
+    return String(t || '').replace(/\s+(онлайн|дивитис[ья]|смотреть)(\s.*)?$/i, '').trim();
 }
 
 function startVision() {
