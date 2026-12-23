@@ -2473,7 +2473,6 @@ function movieModule() {
     var scene;
     var removeCss;
     var watchHeader;
-    var clearReactions;
     var clearActionScroll;
     var initialFocusSet = new WeakSet();
     var focusObserver;
@@ -2544,8 +2543,13 @@ function movieModule() {
             return;
         }
 
+        var buttonsContainer = header.querySelector('.full-start-new__buttons');
+        if (buttonsContainer) {
+            buttonsContainer.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' });
+        }
         var actions = header.querySelectorAll('.full-start-new__buttons .lampac--button.selector, '
-            + '.full-start-new__buttons .view--online.selector');
+            + '.full-start-new__buttons .view--online.selector, '
+            + '.full-start-new__buttons .vk-watch-btn.selector');
         var online = Array.prototype.find.call(actions, function (button) {
             return button.getClientRects().length && !button.disabled
                 && button.getAttribute('aria-disabled') !== 'true' && window.getComputedStyle(button).visibility === 'visible';
@@ -2591,8 +2595,7 @@ function movieModule() {
         syncMonochrome(null);
         clearScene();
         clearActionScroll();
-        if (clearReactions) clearReactions();
-        watchHeader = clearReactions = null;
+        watchHeader = null;
         root.removeAttribute('data-khv-movie');
         root.classList.remove('khv-movie-tv');
         root.style.removeProperty('--khv-title-scale');
@@ -2618,10 +2621,7 @@ function movieModule() {
         syncMonochrome(root);
         var header = root.querySelector('.full-start-new');
         if (watchHeader !== header) {
-            if (clearReactions) clearReactions();
             watchHeader = header;
-            // Реакції прибрано за бажанням користувача
-            clearReactions = null;
         }
         var component = view.component;
         var props = component && component.props;
@@ -2654,8 +2654,6 @@ function movieModule() {
             scene.wide = cinematic;
             scene.portrait = portrait;
         }
-        // Прибрано реакції (like/dislike) — закрито за бажанням користувача
-        if (clearReactions) { clearReactions(); clearReactions = null; }
     }
 
     return {
@@ -2670,23 +2668,6 @@ function movieModule() {
         ],
         sync: sync,
         clear: clear
-    };
-}
-
-function watchMovieReactions(header) {
-    var reactions = header && header.querySelector('.full-start-new__reactions');
-    if (!reactions) return null;
-    function update() {
-        var text = reactions.textContent.trim();
-        reactions.classList.toggle('khv-reactions-empty', !reactions.querySelector('.reaction')
-            && (!text || text === Lampa.Lang.translate('reactions_none')));
-    }
-    var observer = window.MutationObserver ? new window.MutationObserver(update) : null;
-    if (observer) observer.observe(reactions, { childList: true, subtree: true, characterData: true });
-    update();
-    return function () {
-        if (observer) observer.disconnect();
-        reactions.classList.remove('khv-reactions-empty');
     };
 }
 
